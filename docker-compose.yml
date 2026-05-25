@@ -1,0 +1,113 @@
+version: "3.9"
+
+services:
+
+  # ── Ollama: Local LLM server ─────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: localrag_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # GPU support (uncomment if you have NVIDIA GPU + nvidia-container-toolkit)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Ollama model puller: downloads the LLM on first run ──────────────────
+  ollama-init:
+    image: curlimages/curl:latest
+    container_name: localrag_ollama_init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    # Pulls llama3.2 (2GB) — change to mistral, phi3, etc. as needed
+    command: >
+      sh -c "
+        echo 'Pulling llama3.2 model...' &&
+        curl -X POST http://ollama:11434/api/pull
+          -H 'Content-Type: application/json'
+          -d '{\"name\": \"llama3.2\", \"stream\": false}' &&
+        echo 'Model ready!'
+      "
+    restart: on-failure
+
+  # ── ChromaDB: Local vector store ─────────────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: localrag_chromadb
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Backend: FastAPI RAG engine ──────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: localrag_backend
+    ports:
+      - "8080:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - MAX_ROWS_PER_TABLE=500
+      - DEBUG=true
+    volumes:
+      - chroma_local:/app/chroma_data
+      # Mount host DBs for SQLite access
+      - ./data:/app/data
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ── Frontend: Nginx serving the chatbot UI ────────────────────────────────
+  frontend:
+    image: nginx:alpine
+    container_name: localrag_frontend
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+
+volumes:
+  ollama_data:
+  chroma_data:
+  chroma_local:

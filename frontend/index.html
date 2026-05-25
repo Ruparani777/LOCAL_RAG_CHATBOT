@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalRAG — Database Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --bg2: #111118;
+    --bg3: #18181f;
+    --border: #2a2a38;
+    --accent: #6c63ff;
+    --accent2: #00d4aa;
+    --accent3: #ff6b6b;
+    --text: #e8e8f0;
+    --text2: #9090a8;
+    --text3: #5a5a72;
+    --sql-bg: #0d1117;
+    --sql-border: #2a3040;
+    --green: #00d4aa;
+    --yellow: #ffd666;
+    --red: #ff6b6b;
+    --radius: 12px;
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-display: 'Syne', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-display); }
+
+  .app { display: flex; height: 100vh; overflow: hidden; }
+
+  .sidebar {
+    width: 320px; min-width: 320px;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header { padding: 24px 20px 16px; border-bottom: 1px solid var(--border); }
+  .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .logo-text { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-sub { font-size: 11px; color: var(--text3); font-family: var(--font-mono); letter-spacing: 1px; text-transform: uppercase; }
+
+  .sidebar-section { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+  .section-label {
+    font-size: 10px; font-family: var(--font-mono);
+    color: var(--text3); text-transform: uppercase; letter-spacing: 1.5px;
+    margin-bottom: 10px;
+  }
+
+  .conn-input {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px;
+    font-family: var(--font-mono); font-size: 11px; color: var(--text);
+    outline: none; resize: none; min-height: 72px;
+    transition: border-color 0.2s;
+  }
+  .conn-input:focus { border-color: var(--accent); }
+  .conn-input::placeholder { color: var(--text3); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 16px; border-radius: 8px; border: none; cursor: pointer;
+    font-family: var(--font-display); font-size: 13px; font-weight: 600;
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover { background: #7d75ff; transform: translateY(-1px); }
+  .btn-secondary { background: var(--bg3); color: var(--text2); border: 1px solid var(--border); }
+  .btn-secondary:hover { border-color: var(--text3); color: var(--text); }
+  .btn-danger { background: rgba(255,107,107,0.15); color: var(--red); border: 1px solid rgba(255,107,107,0.3); }
+  .btn-sm { padding: 6px 12px; font-size: 12px; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono); font-size: 11px;
+    padding: 4px 10px; border-radius: 20px;
+  }
+  .status-badge.connected { background: rgba(0,212,170,0.12); color: var(--green); }
+  .status-badge.disconnected { background: rgba(90,90,114,0.15); color: var(--text3); }
+  .status-badge.error { background: rgba(255,107,107,0.12); color: var(--red); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-dot.pulse { animation: pulse 2s infinite; }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .tables-list { flex: 1; overflow-y: auto; padding: 8px 20px 20px; }
+  .table-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    transition: background 0.15s; margin-bottom: 2px;
+  }
+  .table-item:hover { background: var(--bg3); }
+  .table-name { font-family: var(--font-mono); font-size: 12px; color: var(--text2); }
+  .table-count { font-family: var(--font-mono); font-size: 10px; color: var(--text3); }
+
+  .sys-status { padding: 12px 20px; border-top: 1px solid var(--border); }
+  .sys-item { display: flex; align-items: center; justify-content: space-between; padding: 3px 0; font-size: 11px; }
+  .sys-label { color: var(--text3); font-family: var(--font-mono); }
+  .sys-val { color: var(--text2); font-family: var(--font-mono); font-size: 10px; }
+  .sys-ok { color: var(--green); }
+  .sys-err { color: var(--red); }
+
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  .main-header {
+    padding: 16px 28px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .header-title { font-size: 15px; font-weight: 700; color: var(--text); }
+  .header-sub { font-size: 11px; color: var(--text3); font-family: var(--font-mono); margin-top: 2px; }
+  .header-actions { display: flex; gap: 8px; }
+
+  .messages {
+    flex: 1; overflow-y: auto; padding: 28px;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+  .messages::-webkit-scrollbar { width: 4px; }
+  .messages::-webkit-scrollbar-track { background: transparent; }
+  .messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    padding: 40px;
+  }
+  .empty-icon { font-size: 48px; opacity: 0.3; }
+  .empty-title { font-size: 20px; font-weight: 700; color: var(--text2); }
+  .empty-sub { font-size: 13px; color: var(--text3); text-align: center; max-width: 360px; line-height: 1.6; }
+  .suggestion-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+  .pill {
+    background: var(--bg3); border: 1px solid var(--border);
+    padding: 7px 14px; border-radius: 20px;
+    font-size: 12px; color: var(--text2); cursor: pointer;
+    transition: all 0.15s; font-family: var(--font-mono);
+  }
+  .pill:hover { border-color: var(--accent); color: var(--accent); }
+
+  .msg { display: flex; gap: 12px; animation: slideIn 0.2s ease; }
+  .msg.user { flex-direction: row-reverse; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .msg-avatar {
+    width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+  .msg.user .msg-avatar { background: var(--accent); }
+  .msg.assistant .msg-avatar { background: linear-gradient(135deg, #1a1a2e, #2a2a44); border: 1px solid var(--border); }
+  .msg-content { max-width: 72%; display: flex; flex-direction: column; gap: 6px; }
+  .msg.user .msg-content { align-items: flex-end; }
+
+  .msg-bubble { padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.6; color: var(--text); }
+  .msg.user .msg-bubble { background: linear-gradient(135deg, var(--accent), #8b83ff); color: white; border-bottom-right-radius: 4px; }
+  .msg.assistant .msg-bubble { background: var(--bg3); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+
+  .sql-block { background: var(--sql-bg); border: 1px solid var(--sql-border); border-radius: 8px; overflow: hidden; margin: 4px 0; }
+  .sql-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 12px; background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid var(--sql-border);
+  }
+  .sql-label { font-family: var(--font-mono); font-size: 10px; color: var(--accent2); text-transform: uppercase; letter-spacing: 1px; }
+  .sql-code { padding: 12px; font-family: var(--font-mono); font-size: 12px; color: #e0e0f0; white-space: pre-wrap; word-break: break-all; line-height: 1.5; }
+  .copy-btn { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 11px; font-family: var(--font-mono); padding: 2px 6px; border-radius: 4px; transition: color 0.15s; }
+  .copy-btn:hover { color: var(--text); }
+
+  .results-block { background: var(--sql-bg); border: 1px solid var(--sql-border); border-radius: 8px; overflow: hidden; margin: 4px 0; max-height: 300px; overflow-y: auto; }
+  .results-header {
+    padding: 6px 12px; background: rgba(0,212,170,0.06);
+    border-bottom: 1px solid var(--sql-border);
+    font-family: var(--font-mono); font-size: 10px; color: var(--accent2);
+    text-transform: uppercase; letter-spacing: 1px; position: sticky; top: 0;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  table.result-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11px; }
+  table.result-table th { padding: 6px 12px; text-align: left; color: var(--text3); background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--sql-border); white-space: nowrap; }
+  table.result-table td { padding: 5px 12px; color: var(--text2); border-bottom: 1px solid rgba(255,255,255,0.04); white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  table.result-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+  .status-chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 11px; color: var(--text3); padding: 3px 0; animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .typing { display: flex; gap: 4px; padding: 4px 2px; }
+  .typing span { width: 6px; height: 6px; background: var(--text3); border-radius: 50%; animation: bounce 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: 0.2s; }
+  .typing span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.4; } 40% { transform: translateY(-6px); opacity: 1; } }
+
+  .input-area { padding: 16px 28px 24px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  .input-box {
+    display: flex; align-items: flex-end; gap: 10px;
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 12px;
+    transition: border-color 0.2s;
+  }
+  .input-box:focus-within { border-color: var(--accent); }
+  .input-textarea { flex: 1; background: none; border: none; outline: none; color: var(--text); font-family: var(--font-display); font-size: 14px; resize: none; min-height: 22px; max-height: 120px; line-height: 1.5; padding: 0; }
+  .input-textarea::placeholder { color: var(--text3); }
+  .send-btn { width: 34px; height: 34px; border-radius: 8px; background: var(--accent); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0; }
+  .send-btn:hover { background: #7d75ff; }
+  .send-btn:disabled { background: var(--bg); cursor: not-allowed; }
+  .send-btn svg { fill: white; }
+  .input-hint { font-size: 11px; color: var(--text3); font-family: var(--font-mono); margin-top: 6px; padding: 0 4px; }
+
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(4px); animation: fadeIn 0.15s ease; }
+  .modal { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; width: 600px; max-height: 70vh; display: flex; flex-direction: column; overflow: hidden; }
+  .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .modal-title { font-size: 15px; font-weight: 700; }
+  .modal-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+  .close-btn { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 20px; line-height: 1; padding: 2px; }
+  .close-btn:hover { color: var(--text); }
+
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 20px; font-family: var(--font-mono); font-size: 12px; color: var(--text2); z-index: 200; animation: toastIn 0.2s ease; }
+  @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+  .index-bar { background: rgba(108,99,255,0.1); border: 1px solid rgba(108,99,255,0.2); border-radius: 8px; padding: 8px 12px; margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .spinner { width: 14px; height: 14px; border: 2px solid rgba(108,99,255,0.3); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @media (max-width: 768px) { .sidebar { display: none; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <div class="logo-icon">⬡</div>
+        <div>
+          <div class="logo-text">LocalRAG</div>
+          <div class="logo-sub">Database Intelligence</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="section-label">Database Connection</div>
+      <textarea class="conn-input" id="connStr" rows="3"
+        placeholder="sqlite:///sample.db&#10;postgresql://user:pass@host/db&#10;mysql+pymysql://user:pass@host/db"></textarea>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-sm" id="connectBtn" onclick="connectDB()">Connect</button>
+        <button class="btn btn-secondary btn-sm" id="disconnectBtn" onclick="disconnectDB()" disabled>Disconnect</button>
+      </div>
+      <div id="connStatus" style="margin-top:10px;">
+        <span class="status-badge disconnected"><span class="status-dot"></span>Not connected</span>
+      </div>
+      <div id="indexProgress" style="display:none"></div>
+    </div>
+
+    <div class="sidebar-section" id="tableSection" style="display:none">
+      <div class="section-label">Tables</div>
+      <div id="tablesList"></div>
+    </div>
+
+    <div class="tables-list" id="tablesDetail" style="display:none"></div>
+
+    <div class="sys-status">
+      <div class="section-label">System</div>
+      <div class="sys-item"><span class="sys-label">LLM</span><span class="sys-val" id="sysLLM">—</span></div>
+      <div class="sys-item"><span class="sys-label">Vectors</span><span class="sys-val" id="sysVec">—</span></div>
+      <div class="sys-item"><span class="sys-label">API</span><span class="sys-val" id="sysAPI">—</span></div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="main-header">
+      <div>
+        <div class="header-title">Chat with your Database</div>
+        <div class="header-sub" id="headerSub">Connect a database to begin</div>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-secondary btn-sm" onclick="showSchema()" id="schemaBtn" disabled>🗂 Schema</button>
+        <button class="btn btn-secondary btn-sm" onclick="reindex()" id="reindexBtn" disabled>⟳ Re-index</button>
+        <button class="btn btn-secondary btn-sm" onclick="clearChat()">Clear</button>
+      </div>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">⬡</div>
+        <div class="empty-title">No database connected</div>
+        <div class="empty-sub">Connect any database and start asking questions in plain English. No SQL required.</div>
+        <div class="suggestion-pills" id="suggestionPills" style="display:none">
+          <div class="pill" onclick="askSuggestion(this)">How many tables are there?</div>
+          <div class="pill" onclick="askSuggestion(this)">Show me the database schema</div>
+          <div class="pill" onclick="askSuggestion(this)">What are the top 10 records?</div>
+          <div class="pill" onclick="askSuggestion(this)">Count rows in each table</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <div class="input-box">
+        <textarea class="input-textarea" id="chatInput"
+          placeholder="Ask anything about your database…"
+          rows="1"
+          onkeydown="handleKey(event)"
+          oninput="autoResize(this)"></textarea>
+        <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24"><path d="M2 21L23 12 2 3v7l15 2-15 2z"/></svg>
+        </button>
+      </div>
+      <div class="input-hint">Enter ↵ to send · Shift+Enter for new line</div>
+    </div>
+  </div>
+</div>
+
+<div id="schemaModal" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Database Schema</div>
+      <button class="close-btn" onclick="closeSchema()">×</button>
+    </div>
+    <div class="modal-body">
+      <pre id="schemaContent" style="font-family:var(--font-mono);font-size:11px;color:var(--text2);white-space:pre-wrap;line-height:1.6"></pre>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" style="display:none"></div>
+
+<script>
+const API = 'http://localhost:8080';
+let connected = false;
+let chatHistory = [];
+let isStreaming = false;
+let schemaCache = null;
+
+async function init() {
+  await checkHealth();
+  setInterval(checkHealth, 15000);
+}
+
+async function checkHealth() {
+  try {
+    const r = await fetch(`${API}/health`);
+    const d = await r.json();
+    const llmEl = document.getElementById('sysLLM');
+    if (d.ollama && d.ollama.available) {
+      llmEl.innerHTML = `<span class="sys-ok">${d.ollama.active_model || 'online'}</span>`;
+    } else {
+      llmEl.innerHTML = `<span class="sys-err">offline</span>`;
+    }
+    const vecEl = document.getElementById('sysVec');
+    if (d.vector_store && d.vector_store.ready) {
+      vecEl.innerHTML = `<span class="sys-ok">${d.vector_store.chunks} chunks</span>`;
+    } else {
+      vecEl.innerHTML = `<span class="sys-err">not ready</span>`;
+    }
+    document.getElementById('sysAPI').innerHTML = `<span class="sys-ok">online</span>`;
+    if (d.database && d.database.connected && !connected) {
+      connected = true;
+      updateUIConnected(d.database.type);
+    }
+  } catch (e) {
+    document.getElementById('sysAPI').innerHTML = `<span class="sys-err">offline</span>`;
+  }
+}
+
+async function connectDB() {
+  const str = document.getElementById('connStr').value.trim();
+  if (!str) { showToast('Please enter a connection string'); return; }
+  setConnStatus('connecting');
+  document.getElementById('connectBtn').disabled = true;
+  try {
+    const r = await fetch(`${API}/database/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ connection_string: str, auto_index: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Connection failed');
+    connected = true;
+    updateUIConnected(d.db_type, d.tables, d.table_count);
+    schemaCache = null;
+    if (d.indexed === 'in_progress') {
+      showIndexProgress('Indexing database in background...');
+      setTimeout(pollIndexStatus, 3000);
+    }
+    showToast(`✓ Connected to ${d.db_type} database`);
+  } catch (e) {
+    setConnStatus('error', e.message);
+    document.getElementById('connectBtn').disabled = false;
+  }
+}
+
+async function disconnectDB() {
+  try { await fetch(`${API}/database/disconnect`, { method: 'POST' }); } catch(e) {}
+  connected = false;
+  chatHistory = [];
+  document.getElementById('connStatus').innerHTML =
+    `<span class="status-badge disconnected"><span class="status-dot"></span>Not connected</span>`;
+  document.getElementById('connectBtn').disabled = false;
+  document.getElementById('disconnectBtn').disabled = true;
+  document.getElementById('tableSection').style.display = 'none';
+  document.getElementById('tablesDetail').style.display = 'none';
+  document.getElementById('schemaBtn').disabled = true;
+  document.getElementById('reindexBtn').disabled = true;
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('headerSub').textContent = 'Connect a database to begin';
+  const pills = document.getElementById('suggestionPills');
+  if (pills) pills.style.display = 'none';
+  clearChat();
+  showToast('Disconnected');
+}
+
+function updateUIConnected(dbType, tables, count) {
+  setConnStatus('connected', dbType);
+  document.getElementById('connectBtn').disabled = false;
+  document.getElementById('disconnectBtn').disabled = false;
+  document.getElementById('schemaBtn').disabled = false;
+  document.getElementById('reindexBtn').disabled = false;
+  document.getElementById('sendBtn').disabled = false;
+  document.getElementById('headerSub').textContent = `${dbType} · ${count || '?'} tables`;
+  const pills = document.getElementById('suggestionPills');
+  if (pills) pills.style.display = 'flex';
+  if (tables && tables.length) {
+    loadTables(tables);
+  } else {
+    fetchAndLoadTables();
+  }
+  hideEmptyState();
+}
+
+function setConnStatus(state, info = '') {
+  const el = document.getElementById('connStatus');
+  if (!el) return;
+  if (state === 'connected') {
+    el.innerHTML = `<span class="status-badge connected"><span class="status-dot pulse"></span>${info || 'Connected'}</span>`;
+  } else if (state === 'connecting') {
+    el.innerHTML = `<span class="status-badge disconnected"><div class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #444;border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite"></div> Connecting…</span>`;
+  } else if (state === 'error') {
+    el.innerHTML = `<span class="status-badge error"><span class="status-dot"></span>${info || 'Error'}</span>`;
+  }
+}
+
+async function fetchAndLoadTables() {
+  try {
+    const r = await fetch(`${API}/database/tables`);
+    const d = await r.json();
+    loadTables(d.tables.map(t => t.name));
+  } catch (e) {}
+}
+
+function loadTables(tables) {
+  const sec = document.getElementById('tableSection');
+  const det = document.getElementById('tablesDetail');
+  if (sec) sec.style.display = 'block';
+  if (det) {
+    det.style.display = 'block';
+    det.innerHTML = tables.map(t =>
+      `<div class="table-item" onclick="previewTable('${t}')">
+        <span class="table-name">📋 ${t}</span>
+        <span class="table-count">→</span>
+      </div>`
+    ).join('');
+  }
+}
+
+async function previewTable(name) {
+  const q = `Show me the first 5 rows from the ${name} table`;
+  document.getElementById('chatInput').value = q;
+  sendMessage();
+}
+
+function showIndexProgress(msg) {
+  const el = document.getElementById('indexProgress');
+  if (el) { el.style.display = 'block'; el.innerHTML = `<div class="index-bar"><div class="spinner"></div>${msg}</div>`; }
+}
+
+async function pollIndexStatus() {
+  try {
+    const r = await fetch(`${API}/index/status`);
+    const d = await r.json();
+    if (d.chunks > 0) {
+      const el = document.getElementById('indexProgress');
+      if (el) el.style.display = 'none';
+      document.getElementById('sysVec').innerHTML = `<span class="sys-ok">${d.chunks} chunks</span>`;
+      showToast(`✓ Indexed ${d.chunks} chunks`);
+    } else {
+      setTimeout(pollIndexStatus, 3000);
+    }
+  } catch (e) { setTimeout(pollIndexStatus, 5000); }
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const question = input.value.trim();
+  if (!question || isStreaming) return;
+  if (!connected) { showToast('Connect a database first'); return; }
+
+  input.value = '';
+  autoResize(input);
+  hideEmptyState();
+  addUserMessage(question);
+  chatHistory.push({ role: 'user', content: question });
+
+  const msgId = 'msg-' + Date.now();
+  addAssistantMessage(msgId);
+
+  isStreaming = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  let answerText = '';
+  let sqlShown = false;
+  let resultsShown = false;
+  const statusEl = document.getElementById(`status-${msgId}`);
+  const bubbleEl = document.getElementById(`bubble-${msgId}`);
+  const extrasEl = document.getElementById(`extras-${msgId}`);
+
+  try {
+    const r = await fetch(`${API}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, conversation_history: chatHistory.slice(-10) }),
+    });
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        try {
+          const ev = JSON.parse(line.slice(6));
+          if (ev.type === 'status') {
+            if (statusEl) statusEl.textContent = ev.content;
+          } else if (ev.type === 'sql' && !sqlShown) {
+            sqlShown = true;
+            if (extrasEl) {
+              const sqlDiv = document.createElement('div');
+              sqlDiv.innerHTML = renderSQL(ev.content);
+              extrasEl.appendChild(sqlDiv);
+            }
+          } else if (ev.type === 'results' && !resultsShown) {
+            resultsShown = true;
+            if (extrasEl) {
+              const tblDiv = document.createElement('div');
+              tblDiv.innerHTML = renderResults(ev.content);
+              extrasEl.appendChild(tblDiv);
+              scrollMessages();
+            }
+          } else if (ev.type === 'token') {
+            answerText += ev.content;
+            if (statusEl) statusEl.textContent = '';
+            if (bubbleEl) bubbleEl.textContent = answerText;
+            scrollMessages();
+          } else if (ev.type === 'error') {
+            if (bubbleEl) bubbleEl.innerHTML = `<span style="color:var(--red)">⚠️ ${ev.content}</span>`;
+          } else if (ev.type === 'done') {
+            if (statusEl) statusEl.remove();
+          }
+        } catch (e) {}
+      }
+    }
+    if (answerText) chatHistory.push({ role: 'assistant', content: answerText });
+  } catch (e) {
+    if (bubbleEl) bubbleEl.innerHTML = `<span style="color:var(--red)">Connection error: ${e.message}</span>`;
+  } finally {
+    isStreaming = false;
+    document.getElementById('sendBtn').disabled = !connected;
+  }
+}
+
+function addUserMessage(text) {
+  const msgs = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.className = 'msg user';
+  d.innerHTML = `<div class="msg-avatar">👤</div><div class="msg-content"><div class="msg-bubble">${escHtml(text)}</div></div>`;
+  msgs.appendChild(d);
+  scrollMessages();
+}
+
+function addAssistantMessage(id) {
+  const msgs = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.className = 'msg assistant';
+  d.innerHTML = `
+    <div class="msg-avatar">⬡</div>
+    <div class="msg-content" style="width:100%;max-width:80%">
+      <div class="status-chip" id="status-${id}"><div class="typing"><span></span><span></span><span></span></div></div>
+      <div id="extras-${id}"></div>
+      <div class="msg-bubble" id="bubble-${id}" style="white-space:pre-wrap;min-width:40px;min-height:20px"></div>
+    </div>`;
+  msgs.appendChild(d);
+  scrollMessages();
+}
+
+function renderSQL(sql) {
+  return `<div class="sql-block"><div class="sql-header"><span class="sql-label">⚡ Generated SQL</span><button class="copy-btn" onclick="copyText(this, \`${escAttr(sql)}\`)">copy</button></div><pre class="sql-code">${escHtml(sql)}</pre></div>`;
+}
+
+function renderResults(data) {
+  if (!data || !data.columns || !data.columns.length) return '';
+  const rows = data.rows ? data.rows.slice(0, 50) : [];
+  const ths = data.columns.map(c => `<th>${escHtml(c)}</th>`).join('');
+  const trs = rows.map(row =>
+    `<tr>${data.columns.map(c => `<td title="${escAttr(String(row[c] ?? ''))}">${escHtml(String(row[c] ?? ''))}</td>`).join('')}</tr>`
+  ).join('');
+  return `<div class="results-block"><div class="results-header"><span>📊 Query Results</span><span>${data.row_count || rows.length} rows</span></div><table class="result-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+}
+
+function clearChat() {
+  const msgs = document.getElementById('messages');
+  msgs.innerHTML = '';
+  chatHistory = [];
+  if (!connected) {
+    showEmptyState();
+  } else {
+    msgs.innerHTML = `<div class="empty-state" id="emptyState">
+      <div class="empty-icon">💬</div>
+      <div class="empty-title">Ask anything</div>
+      <div class="empty-sub">Query your database in plain English.</div>
+      <div class="suggestion-pills">
+        <div class="pill" onclick="askSuggestion(this)">How many customers do we have?</div>
+        <div class="pill" onclick="askSuggestion(this)">Show me all products</div>
+        <div class="pill" onclick="askSuggestion(this)">Count rows per table</div>
+        <div class="pill" onclick="askSuggestion(this)">Show completed orders</div>
+      </div>
+    </div>`;
+  }
+}
+
+function askSuggestion(el) {
+  document.getElementById('chatInput').value = el.textContent;
+  sendMessage();
+}
+
+async function showSchema() {
+  if (!schemaCache) {
+    try {
+      const r = await fetch(`${API}/database/schema`);
+      const d = await r.json();
+      schemaCache = d.schema_text;
+    } catch (e) { showToast('Failed to load schema'); return; }
+  }
+  document.getElementById('schemaContent').textContent = schemaCache;
+  document.getElementById('schemaModal').style.display = 'flex';
+}
+
+function closeSchema() { document.getElementById('schemaModal').style.display = 'none'; }
+function closeModal(e) { if (e.target === document.getElementById('schemaModal')) closeSchema(); }
+
+async function reindex() {
+  showToast('Re-indexing database...');
+  try {
+    const r = await fetch(`${API}/index`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ max_rows_per_table: 500 }) });
+    const d = await r.json();
+    if (d.success) showToast(`✓ Indexed ${d.chunks_created} chunks`);
+    else showToast('Index failed: ' + d.error);
+  } catch (e) { showToast('Re-index error'); }
+}
+
+function escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escAttr(s) { return String(s).replace(/\\/g,'\\\\').replace(/`/g,'\\`'); }
+function copyText(btn, text) { navigator.clipboard.writeText(text).then(() => { btn.textContent = 'copied!'; setTimeout(() => { btn.textContent = 'copy'; }, 1500); }); }
+function scrollMessages() { const el = document.getElementById('messages'); if (el) el.scrollTop = el.scrollHeight; }
+function autoResize(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; }
+function handleKey(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }
+function showEmptyState() {
+  const msgs = document.getElementById('messages');
+  if (!document.getElementById('emptyState')) {
+    msgs.innerHTML = `<div class="empty-state" id="emptyState"><div class="empty-icon">⬡</div><div class="empty-title">No database connected</div><div class="empty-sub">Connect any database and start asking questions in plain English.</div></div>`;
+  }
+}
+function hideEmptyState() { const e = document.getElementById('emptyState'); if (e) e.remove(); }
+function showToast(msg, duration = 2500) { const t = document.getElementById('toast'); if (!t) return; t.textContent = msg; t.style.display = 'block'; setTimeout(() => { t.style.display = 'none'; }, duration); }
+
+init();
+</script>
+</body>
+</html>

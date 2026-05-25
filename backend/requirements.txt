@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+httpx
+pydantic
+chromadb
+sentence-transformers
+python-dotenv
+pandas
+psycopg2-binary
+pymysql
